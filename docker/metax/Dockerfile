@@ -1,113 +1,54 @@
 # syntax=docker/dockerfile:1
 # Build from the repository root:
-# docker build -f docker/metax/Dockerfile -t harbor.baai.ac.cn/flagos-dev/transformer-engine-fl:v2.17.0-metax-ci .
-ARG METAX_BASE_IMAGE=harbor.baai.ac.cn/flagos-base/flagos-base-metax-maca3.7.2.1:2.3.0@sha256:e2682f632e4dda707bbb4d8900b9c2d75733f056b701171dce6bd2ea417f4166
-# Optional: reuse a previously validated dependency image by digest.
-# The default still builds every dependency from the MACA base above.
-ARG METAX_RUNTIME_IMAGE=dependencies
-FROM ${METAX_BASE_IMAGE} AS dependencies
-ARG METAX_BASE_IMAGE
+# docker build -f docker/metax/Dockerfile -t harbor.baai.ac.cn/flagos-dev/transformer-engine-fl:v2.17.0-metax-ci-20261202 .
+ARG METAX_RUNTIME_IMAGE=harbor.baai.ac.cn/flagos-runtime/flagos-runtime-metax-maca3.8.1.3:2.3.0@sha256:77f066000a100aac41c62a4b3cb3eae2a99185725039b84bdfc4d6b421550cd9
+FROM ${METAX_RUNTIME_IMAGE}
+ARG METAX_RUNTIME_IMAGE
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
-ARG PYPI_INDEX=https://pypi.org/simple
-ARG METAX_TE_WHEEL=https://repos.metax-tech.com/r/maca-pypi/packages/transformer-engine/2.13.0+2b7ba8da.maca3.7.1.0.torch2.8/transformer_engine-2.13.0+2b7ba8da.maca3.7.1.0.torch2.8-cp312-cp312-linux_x86_64.whl#sha256=513dfd3e3f668860a356d9dc68268143c0e3ee53524cb07fc72b19fe7d7d1ebe
-ARG TE_FL_WHEEL=https://resource.flagos.net/repository/flagos-pypi-thead/packages/transformer-engine/2.17.0+fl.0.3.0/transformer_engine-2.17.0+fl.0.3.0-py3-none-any.whl#sha256=d6abfe990299995bafcc70cbd4c28f9cad176f34064e4b887c3e0c051e74d778
+ARG PYPI_INDEX=https://mirrors.cloud.tencent.com/pypi/simple
+ARG METAX_TE_WHEEL=https://resource.flagos.net/repository/flagos-pypi-metax/packages/transformer-engine/2.13.0+b8a251b9.maca3.8.0.0.torch2.10/transformer_engine-2.13.0+b8a251b9.maca3.8.0.0.torch2.10-cp312-cp312-linux_x86_64.whl#sha256=8ce9e6eac898c85dd2dbb4f2726c7b64adcbe65f4f3e4f1dcb5cdb06f24cd080
 LABEL org.opencontainers.image.title="TransformerEngine-FL MetaX CI" \
-      org.opencontainers.image.source="https://github.com/BrianPei/TransformerEngine-FL" \
-      org.opencontainers.image.base.name="${METAX_BASE_IMAGE}" \
+      org.opencontainers.image.source="https://github.com/flagos-ai/TransformerEngine-FL" \
+      org.opencontainers.image.base.name="${METAX_RUNTIME_IMAGE}" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
-      org.opencontainers.image.version="2.17.0+fl.0.3.0" \
+      org.opencontainers.image.version="2.17.0-metax-ci-20261202" \
       io.flagos.accelerator.backend="metax"
 
-ENV DEBIAN_FRONTEND=noninteractive \
-    VIRTUAL_ENV=/opt/te-ci \
-    PATH=/opt/te-ci/bin:/opt/maca/tools/cu-bridge/bin:${PATH} \
-    PLATFORM=metax \
-    GEMS_VENDOR=metax \
-    TE_FL_SKIP_CUDA=1 \
-    NVTE_WITH_MACA=1 \
-    NVTE_WITH_NCCL_EP=0 \
-    NVTE_FRAMEWORK=pytorch \
-    MACA_HOME=/opt/maca \
-    CUDA_HOME=/opt/maca \
-    TE_METAX_TE_HOME=/opt/metax-te \
+# Preserve the Runtime's MACA Torch, Apex, FlashAttention and both compilers.
+# CI uses the vendor Triton; BASH_ENV otherwise selects FlagTree in new shells.
+ENV VIRTUAL_ENV=/opt/te-check \
+    PATH=/opt/te-check/bin:/flagos/bin:/opt/maca/bin:${PATH} \
+    PYTHONPATH=/opt/triton \
+    PLATFORM=metax GEMS_VENDOR=metax TE_FL_SKIP_CUDA=1 TE_FL_PREFER=flagos \
+    NVTE_WITH_MACA=1 NVTE_WITH_NCCL_EP=0 NVTE_FRAMEWORK=pytorch \
+    MACA_HOME=/opt/maca CUDA_HOME=/opt/maca TE_METAX_TE_HOME=/opt/metax-te \
+    TORCH_DISTRIBUTED_BACKEND=mccl \
     PIP_CONSTRAINT=/opt/te-image/constraints.txt
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        python3 python3-dev python3-venv build-essential cmake ninja-build \
-        ca-certificates curl git openssh-server libgl1 libglib2.0-0 libnuma1 libibverbs1 \
-    && rm -rf /var/lib/apt/lists/* \
-    && python3 -m venv /opt/te-ci \
-    && ln -sf /opt/maca/tools/cu-bridge/bin/cucc /opt/maca/tools/cu-bridge/bin/nvcc
+RUN /flagos/bin/python -m venv --system-site-packages /opt/te-check \
+    && printf '%s\n' /flagos/lib/python3.12/site-packages > /opt/te-check/lib/python3.12/site-packages/runtime-base.pth \
+    && ln -sf "$(python -c 'import sys; print(sys.base_prefix)')/bin/python3-config" /opt/te-check/bin/python3-config \
+    && printf '#!/bin/sh\nexec /opt/maca/tools/cu-bridge/bin/cucc "$@"\n' > /opt/maca/bin/nvcc \
+    && printf '#!/bin/sh\nexec /opt/maca/tools/cu-bridge/bin/gnu "$@"\n' > /opt/maca/bin/gnu \
+    && chmod +x /opt/maca/bin/nvcc /opt/maca/bin/gnu \
+    && python3-config --extension-suffix
 
-# Keep dependency pins in this standalone Dockerfile.
-RUN mkdir -p /opt/te-image \
-    && printf '%s\n' \
-        'torch==2.8.0+metax3.7.2.0' \
-        'torchvision==0.15.1+metax3.7.2.0' \
-        'triton==3.0.0+metax3.7.2.0' \
-        'flash-attn==2.6.3+metax3.7.2.0torch2.8' \
-        'apex==0.1+metax3.7.2.0' \
-        'numpy==1.26.4' \
-        'pytest==8.2.1' \
-        > /opt/te-image/constraints.txt \
-    && printf '%s\n' \
-        'torch @ https://resource.flagos.net/repository/flagos-pypi-metax/packages/torch/2.8.0+metax3.7.2.0/torch-2.8.0+metax3.7.2.0-cp312-cp312-linux_x86_64.whl#sha256=8bb172671d6a44c741f671d62f5d0f84c37a884b918af7276c9fbde8638a3d26' \
-        'triton @ https://resource.flagos.net/repository/flagos-pypi-metax/packages/triton/3.0.0+metax3.7.2.0/triton-3.0.0+metax3.7.2.0-cp312-cp312-linux_x86_64.whl#sha256=4ea454ac5df9bcd0ac856207bbfffb3fb0a398f73fb7cfaf4cb21712a3041162' \
-        'torchvision @ https://resource.flagos.net/repository/flagos-pypi-metax/packages/torchvision/0.15.1+metax3.7.2.0/torchvision-0.15.1+metax3.7.2.0-cp312-cp312-linux_x86_64.whl#sha256=40594b08694cbbe3232ee4780f1cce162389f2a8702b559bdc7b00e4b60d4748' \
-        'flash-attn @ https://resource.flagos.net/repository/flagos-pypi-metax/packages/flash-attn/2.6.3+metax3.7.2.0torch2.8/flash_attn-2.6.3+metax3.7.2.0torch2.8-cp312-cp312-linux_x86_64.whl#sha256=99958f6407e53ce1d650050074b288a574213e3c33b07addeadd5bf1603f88b9' \
-        'apex @ https://resource.flagos.net/repository/flagos-pypi-metax/packages/apex/0.1+metax3.7.2.0/apex-0.1+metax3.7.2.0-cp312-cp312-linux_x86_64.whl#sha256=519ec7c50068852714edb3382894f7fb9ffa56c5ff64ca54e310faf0cb47b135' \
-        'flag-gems @ https://resource.flagos.net/repository/flagos-pypi-metax/packages/flag-gems/5.4.0/flag_gems-5.4.0-py3-none-any.whl#sha256=09cb175e29f4fdfc78b87df46c4500d5a9b451e12cd64dda9a7d669f522bf5e5' \
-        'numpy==1.26.4' \
-        'pytest==8.2.1' \
-        'coverage==7.6.1' \
-        'pytest-cov==5.0.0' \
-        'expecttest==0.3.0' \
-        'pybind11==3.0.3' \
-        'ninja==1.13.0' \
-        'pydantic==2.12.4' \
-        'packaging==26.3' \
-        'importlib-metadata==8.7.0' \
-        'einops==0.8.1' \
-        'nvdlfw-inspect==0.2.2' \
-        'onnx==1.19.1' \
-        'onnxruntime==1.23.2' \
-        'onnxruntime-extensions==0.14.0' \
-        'transformers==4.57.1' \
-        'torchao==0.13.0' \
-        'tensorboard==2.20.0' \
-        'six==1.17.0' \
-        'regex==2025.11.3' \
-        'psutil==7.1.3' \
-        'PyYAML==6.0.1' \
-        > /opt/te-image/requirements.txt
-RUN python -m pip install --no-cache-dir --index-url "${PYPI_INDEX}" \
-        pip==24.0 setuptools==80.9.0 wheel==0.45.1 \
-    && python -m pip install --no-cache-dir --index-url "${PYPI_INDEX}" \
-        -r /opt/te-image/requirements.txt
+COPY docker/metax/constraints.txt docker/metax/requirements-ci.txt /opt/te-image/
+RUN python -m pip install --no-cache-dir --index-url "${PYPI_INDEX}" -r /opt/te-image/requirements-ci.txt \
+    && python -m pip install --no-cache-dir --no-deps --target "${TE_METAX_TE_HOME}" "${METAX_TE_WHEEL}"
 
-# The vendor wheel and TE-FL both own transformer_engine/. Keep the native
-# vendor libraries outside site-packages; the MetaX plugin loads them by path.
-# Keep the native extension and the MACA PyTorch wheel on torch 2.8.
-RUN python -m pip install --no-cache-dir --no-deps --target "${TE_METAX_TE_HOME}" "${METAX_TE_WHEEL}" \
-    && python -m pip install --no-cache-dir --index-url "${PYPI_INDEX}" "${TE_FL_WHEEL}" \
-    && python -m pip check \
-    && python -m pip freeze --all > /opt/te-image/requirements.lock \
-    && python -c 'import importlib.metadata as m; from pathlib import Path; assert m.version("torch") == "2.8.0+metax3.7.2.0"; assert m.version("transformer_engine") == "2.17.0+fl.0.3.0"; assert list(Path("/opt/metax-te/transformer_engine").glob("transformer_engine_torch*.so"))'
-
-FROM ${METAX_RUNTIME_IMAGE} AS runtime
-ARG VCS_REF=unknown
-ARG BUILD_DATE=unknown
-ARG PYPI_INDEX=https://pypi.org/simple
-LABEL org.opencontainers.image.revision="${VCS_REF}" \
-      org.opencontainers.image.created="${BUILD_DATE}"
+# Install this checkout, retaining the separate vendor extension namespace.
+COPY . /opt/te-build
+RUN TE_FL_SKIP_CUDA=1 NVTE_SKIP_SUBMODULE_CHECKS_DURING_BUILD=1 \
+        python -m pip install --no-cache-dir --no-deps --no-build-isolation /opt/te-build \
+    && rm -rf /opt/te-build
 
 # TE-FL attention imports the legacy transformer_engine_metax namespace,
 # while MetaX TE >= 2.13 ships transformer_engine/. Provide the actual vendor
 # Python modules under the legacy namespace without overwriting TE-FL.
-# Both the native vendor extension and the runtime use the torch 2.8 ABI.
+# Both the native vendor extension and the runtime use the torch 2.10 ABI.
 RUN python - <<'PY'
 from pathlib import Path
 import re
@@ -183,14 +124,19 @@ assert (dest/'pytorch/attention/dot_product_attention/backends.py').is_file()
 print('Installed vendor attention namespace:', dest)
 PY
 
-# ONNX Script 0.5.x rejects local functions retained by newer ONNX IR during
-# opset conversion. Keep this compatible pair pinned even when reusing an
-# earlier dependency image through METAX_RUNTIME_IMAGE.
-RUN python -m pip install --no-cache-dir --index-url "${PYPI_INDEX}" \
-        onnxscript==0.7.2 onnx-ir==1.1.0 \
-    && printf '%s\n' 'onnxscript==0.7.2' 'onnx-ir==1.1.0' >> /opt/te-image/constraints.txt \
-    && python -m pip check \
-    && python -m pip freeze --all > /opt/te-image/requirements.lock
+RUN python -m pip check \
+    && python -m pip freeze --all > /opt/te-image/requirements.lock \
+    && python - <<'PY'
+import importlib.metadata as m
+from pathlib import Path
+import triton
+assert m.version("torch") == "2.10.0+metax3.8.1.0"
+assert m.version("triton") == "3.6.0+metax3.8.1.0"
+assert triton.__file__.startswith("/opt/triton/")
+assert list(Path("/opt/metax-te/transformer_engine").glob("transformer_engine_torch*.so"))
+print("MetaX CI dependencies verified")
+PY
 
 WORKDIR /workspace
+ENTRYPOINT []
 CMD ["bash"]

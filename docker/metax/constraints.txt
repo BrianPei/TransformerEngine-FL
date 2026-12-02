@@ -1,0 +1,8 @@
+# Keep the Runtime platform wheels on their matched MACA / Torch ABI.
+torch==2.10.0+metax3.8.1.0
+torchvision==0.25.0+metax3.8.1.0
+triton==3.6.0+metax3.8.1.0
+flash_attn==2.6.3+metax3.8.1.0torch2.10
+apex==0.1+metax3.8.1.0
+flag_gems==5.4.0
+numpy==1.26.4

@@ -5,13 +5,20 @@ set -euo pipefail
 WORKSPACE="${GITHUB_WORKSPACE:-$(pwd)}"
 
 echo "===== Activate Python environment ====="
-if [ -x /opt/te-ci/bin/python3 ]; then
+if [ -x /opt/te-check/bin/python3 ]; then
+    export VIRTUAL_ENV=/opt/te-check
+    export PATH="/opt/te-check/bin:$PATH"
+elif [ -x /opt/te-ci/bin/python3 ]; then
     export PATH="/opt/te-ci/bin:$PATH"
 elif [ -f /opt/conda/etc/profile.d/conda.sh ]; then
     source /opt/conda/etc/profile.d/conda.sh
     conda activate base
 fi
+if declare -F compiler >/dev/null; then
+    compiler triton
+fi
 source "$WORKSPACE/tests/plugin/backend/metax/set_env.sh"
+python3-config --extension-suffix
 echo "Python: $(command -v python3) ($(python3 --version 2>&1))"
 
 if [ -n "${GITHUB_ENV:-}" ]; then
@@ -23,6 +30,8 @@ if [ -n "${GITHUB_ENV:-}" ]; then
         echo "CUDA_HOME=$CUDA_HOME"
         echo "MACA_HOME=$MACA_HOME"
         echo "TE_METAX_TE_HOME=${TE_METAX_TE_HOME:-}"
+        echo "VIRTUAL_ENV=${VIRTUAL_ENV:-}"
+        echo "PYTHONPATH=$PYTHONPATH"
         echo "PATH=$PATH"
         echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH"
     } >> "$GITHUB_ENV"
@@ -38,12 +47,15 @@ for package in (
     "flash-attn", "apex",
 ):
     print(f"{package}=={metadata.version(package)}")
+import triton
+if not triton.__file__.startswith("/opt/triton/"):
+    raise RuntimeError(f"Expected vendor Triton under /opt/triton, got {triton.__file__}")
 # Fail before running tests if a runner reused the previous image tag.
 expected = {
-    "torch": "2.8.0+metax3.7.2.0",
-    "triton": "3.0.0+metax3.7.2.0",
-    "flash-attn": "2.6.3+metax3.7.2.0torch2.8",
-    "apex": "0.1+metax3.7.2.0",
+    "torch": "2.10.0+metax3.8.1.0",
+    "triton": "3.6.0+metax3.8.1.0",
+    "flash-attn": "2.6.3+metax3.8.1.0torch2.10",
+    "apex": "0.1+metax3.8.1.0",
     "onnxscript": "0.7.2",
     "onnx-ir": "1.1.0",
 }
