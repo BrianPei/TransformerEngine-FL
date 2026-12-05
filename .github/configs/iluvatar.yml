@@ -3,11 +3,11 @@
 # Enable only after the runner and the CI image are provisioned.
 enabled: true
 hardware_name: iluvatar
-display_name: 'Iluvatar BI-V150 (CoreX 4.5.0)'
+display_name: 'Iluvatar BI-V150 (CoreX 5.0.1)'
 checkout_submodules: 'false'
-# Build with docker build --target ci -f docker/iluvatar/Dockerfile -t <ci_image> .
+# Build with docker build --target dev -f docker/iluvatar/Dockerfile -t <ci_image> .
 # Preload the resulting image on the runner (pull policy: never).
-ci_image: harbor.baai.ac.cn/flagos-dev/transformer-engine-fl:v2.17.0-iluvatar-ci
+ci_image: harbor.baai.ac.cn/flagos-dev/transformer-engine-fl:v2.17.0-iluvatar-ci-202612051547
 container_pull_policy: never
 runner_labels:
   - ts-8g-cicd-te

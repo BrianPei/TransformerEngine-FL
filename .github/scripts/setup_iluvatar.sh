@@ -32,16 +32,17 @@ torch.cuda.synchronize()
 print("Python:", sys.version, "PyTorch:", torch.__version__, "Device:", name)
 CHECK
 
-# Install this checkout without replacing the vendor Torch or compiling CUDA.
+# Resolve project runtime/test dependencies from metadata, as in Ascend CI.
+# The image constraints preserve the vendor runtime; no isolated CUDA build is needed.
 cd "$WORKSPACE"
-"$PYTHON_BIN" -m pip install --no-deps --no-build-isolation .
+"$PYTHON_BIN" -m pip install --no-build-isolation ".[test]"
 "$PYTHON_BIN" -m pip check
 "$PYTHON_BIN" tests/pytorch/test_sanity_import.py
 "$PYTHON_BIN" - <<'CHECK'
 from transformer_engine.plugin.core import get_manager
 manager = get_manager()
 # generic_gemm and multi_tensor_unscale_l2norm are pinned to reference.torch by
-# the image's TE_FL_PER_OP; everything else follows the shared flagos -> vendor
+# set_env.sh's TE_FL_PER_OP; everything else follows the shared flagos -> vendor
 # -> reference order, so only the per-op pins are asserted.
 for op in ("layernorm_fwd", "layernorm_bwd", "rmsnorm_fwd", "rmsnorm_bwd"):
     print(f"{op}: {manager.get_selected_impl_id(op)}")
